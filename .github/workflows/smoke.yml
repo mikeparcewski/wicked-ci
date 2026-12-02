@@ -180,7 +180,7 @@ jobs:
           repository: mikeparcewski/wicked-ci
           ref: ${{ steps.harness_ref.outputs.ref }}
           path: .wicked-ci-smoke
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ inputs.node_version || 'lts/*' }}
       # Offline harness selfcheck (no daemon, no network): step registry, version edges, the
@@ -193,7 +193,7 @@ jobs:
           node .wicked-ci-smoke/selftest/lib/pack-selfcheck.mjs
       # `uv` is a PRODUCT requirement: crew's skills seed runs `uv sync` for the garden bundle and
       # BLOCKS the publish without it. The harness exposes the host uv through a passthrough wrapper.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
       # Linux: the engine's repo-checks floor and validator run inside an OS write boundary (bwrap) and
       # fail closed without one — same arming as node-release's opt-in checks sandbox (wicked-core#433).
       - name: Arm the checks sandbox (bubblewrap) on Linux
