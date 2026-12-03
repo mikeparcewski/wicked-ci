@@ -193,7 +193,7 @@ jobs:
           node .wicked-ci-smoke/selftest/lib/pack-selfcheck.mjs
       # `uv` is a PRODUCT requirement: crew's skills seed runs `uv sync` for the garden bundle and
       # BLOCKS the publish without it. The harness exposes the host uv through a passthrough wrapper.
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # Linux: the engine's repo-checks floor and validator run inside an OS write boundary (bwrap) and
       # fail closed without one — same arming as node-release's opt-in checks sandbox (wicked-core#433).
       - name: Arm the checks sandbox (bubblewrap) on Linux
