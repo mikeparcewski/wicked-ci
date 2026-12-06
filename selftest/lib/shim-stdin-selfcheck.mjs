@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 // Exact prompt_for format strings expanded with a one-rule, one-file change, no floor or instructions:
 // wicked-core dfd2169b0bba90678e5609b74b40e6b421e5ae9b src/rule_check.rs:2190-2316.
+// Rule text follows stored_text (:893-908), including ConfSeverity::Warn's Debug spelling.
 // The evidence tag uses digest_bytes (:844): SHA-256 of each UTF-8 part prefixed by its u64 LE length.
 // Exact stdin argv shapes: that tree's src/execute_wrapped_stdin_tests.rs:33-50,129-143;
 // src/validator.rs:3660-3666 selects stdin for rule judges, including opencode (core#2078).
