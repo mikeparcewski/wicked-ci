@@ -7,6 +7,7 @@ import { compare, satisfies } from './semver.mjs';
 import { ExpectPolicy } from './expect.mjs';
 import { seatFloorEnv } from './env.mjs';
 import { chatSeatKey, judgeSeatBin, writeCouncilOverlay } from './shims.mjs';
+import './shim-stdin-selfcheck.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const stepFiles = readdirSync(join(here, 'steps')).filter((f) => f.endsWith('.mjs')).sort();

@@ -20,14 +20,16 @@
 // routed through its `headless_invocation`) it answers like the claude shim — the seat is
 // council-disabled in the overlay, so that path is a safety net, not a plan.
 import { createInterface } from 'node:readline';
-import { BALLOT, JUDGE_PASS, TRIAGE_ESCALATE, appendRecord, isVersionProbe, record, workerTurn, ruleVerdicts } from './_lib.mjs';
+import { BALLOT, JUDGE_PASS, TRIAGE_ESCALATE, appendRecord, isVersionProbe, record, recordHeadless, workerTurn, ruleVerdicts } from './_lib.mjs';
 
 const SHIM = 'acp-agent';
 const VERSION = '0.1.0-smoke';
 const SLEEP_ENV = 'WICKED_SMOKE_ACP_SLEEP_MS';
 const SLEEP_TOKEN = /smoke-acp-sleep-ms=(\d{1,7})/;
 
-const { argv, prompt, kind } = record(SHIM, { mode: process.argv.length > 2 ? 'headless' : 'acp' });
+const { argv, prompt, kind } = process.argv.length > 2
+  ? await recordHeadless(SHIM, { mode: 'headless' })
+  : record(SHIM, { mode: 'acp' });
 if (isVersionProbe(argv)) {
   console.log(`${VERSION} (wicked-smoke ACP seat shim)`);
   process.exit(0);

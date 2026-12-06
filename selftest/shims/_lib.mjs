@@ -1,4 +1,4 @@
-// Shared by every seat shim: argv → prompt, prompt → turn kind, one NDJSON call record per invocation.
+// Shared by every seat shim: argv/stdin → prompt, prompt → turn kind, one NDJSON call record per invocation.
 // A shim is a stand-in for a coding-agent CLI the engine spawns headlessly (`claude -p "<prompt>"`,
 // `codex exec … "<prompt>"`, `opencode run "<prompt>"`), for a council BALLOT, an agent JUDGE turn, or a
 // WORKER turn. It never calls a model and never touches the network.
@@ -8,11 +8,10 @@ import { dirname, join } from 'node:path';
 /** The shim name of this process, for records appended after {@link record} (the verdict line). */
 let currentShim = 'shim';
 
-export function record(shim, extra = {}) {
+export function record(shim, extra = {}, prompt = promptOf(process.argv.slice(2))) {
   currentShim = shim;
   const log = process.env.WICKED_SMOKE_SHIM_LOG;
   const argv = process.argv.slice(2);
-  const prompt = promptOf(argv);
   const rec = {
     t: new Date().toISOString(),
     shim,
@@ -28,6 +27,23 @@ export function record(shim, extra = {}) {
     try { appendFileSync(log, `${JSON.stringify(rec)}\n`); } catch { /* the log is diagnostics only */ }
   }
   return { argv, prompt, kind: rec.kind };
+}
+
+/**
+ * A headless seat's prompt may arrive on stdin (core#2078: rule judges use `opencode run`
+ * without a message argument). Keep argv precedence for older engines, and read through EOF
+ * before classifying: a rule frame may follow a large diff. Decode UTF-8 across chunk boundaries.
+ * Version probes never wait for input. This is opt-in: ACP and gate-hook shims own their stdin.
+ */
+export async function recordHeadless(shim, extra = {}) {
+  const argv = process.argv.slice(2);
+  let prompt = promptOf(argv);
+  if (!prompt && !isVersionProbe(argv) && !process.stdin.isTTY) {
+    process.stdin.setEncoding('utf8');
+    prompt = '';
+    for await (const chunk of process.stdin) prompt += chunk;
+  }
+  return record(shim, extra, prompt);
 }
 
 /**
@@ -52,7 +68,7 @@ export function appendRecord(rec) {
 export function promptOf(argv) {
   const guard = argv.indexOf('--');
   if (guard >= 0 && argv[guard + 1] !== undefined) return argv[guard + 1];
-  const FLAGS_WITH_VALUE = new Set(['--settings', '--setting-sources', '--permission-mode', '--disallowedTools', '--allowedTools', '--plugin-dir', '--output-format', '--model', '--mcp-config', '--add-dir', '--append-system-prompt', '--system-prompt', '-C', '--cd', '--sandbox', '-m', '--agent', '--format']);
+  const FLAGS_WITH_VALUE = new Set(['--settings', '--setting-sources', '--permission-mode', '--disallowedTools', '--allowedTools', '--tools', '--plugin-dir', '--output-format', '--model', '--mcp-config', '--add-dir', '--append-system-prompt', '--system-prompt', '-C', '--cd', '--sandbox', '-m', '--agent', '--format']);
   const values = new Set();
   for (let i = 0; i < argv.length; i++) if (FLAGS_WITH_VALUE.has(argv[i]) && argv[i + 1] !== undefined) values.add(i + 1);
   const p = argv.indexOf('-p');
