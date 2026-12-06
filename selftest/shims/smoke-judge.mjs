@@ -8,9 +8,9 @@
 // had no distinct judge left, so the bug run could never deliver. It is written LAST in the overlay,
 // so the routing S04 asserts (claude / copilot first, copilot re-seated to opencode) is unchanged;
 // the engine's judge rotation reaches it after the dead seats.
-import { BALLOT, JUDGE_PASS, TRIAGE_ESCALATE, isVersionProbe, record, workerTurn, ruleVerdicts } from './_lib.mjs';
+import { BALLOT, JUDGE_PASS, TRIAGE_ESCALATE, isVersionProbe, recordHeadless, workerTurn, ruleVerdicts } from './_lib.mjs';
 
-const { argv, prompt, kind } = record('smoke-judge');
+const { argv, prompt, kind } = await recordHeadless('smoke-judge');
 if (isVersionProbe(argv)) {
   console.log('0.0.0-smoke (judge seat shim)');
   process.exit(0);
