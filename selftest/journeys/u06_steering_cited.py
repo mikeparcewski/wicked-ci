@@ -1,7 +1,7 @@
 """U06 (J7, hermetic): a steering rule imported in studio is in force for the next governed run, and the run cites it.
 
-Path: Steering -> More -> Import rules… -> a markdown rule doc (one rule, `DEV-ST-U06`) -> Import -> the rule is listed
-in force; then as U04 (Settings, New job -> /bug -> corpus -> Start) up to the review's rule check card. Passes when the
+Path: Steering -> More -> Import rules… -> filed under Development -> a markdown rule doc (one rule, `DEV-ST-U06`) ->
+Import -> the rule is listed in force; then as U04 (Settings, New job -> /bug -> corpus -> Start) up to the review's rule check card. Passes when the
 import went through the UI, the rule is listed on the Steering page, the run's gate (the wire) carries the rule among
 the rules it checked, and the card's own rule list, opened as a person would, names it.
 
@@ -21,6 +21,8 @@ import re
 
 RULE = "DEV-ST-U06"
 STATEMENT = "add() in src/add.js returns the sum of its two arguments, never their difference."
+# The type the rule is filed under, by the name the Import dialog shows.
+RULE_TYPE = "Development"
 INTENT = "add() in src/add.js returns a - b; fix it so it returns the sum (U06: a steering rule applies)."
 
 
@@ -30,7 +32,25 @@ def doc():
         "# Self-test U06 rule", "", "## Rules", "", f"- `{RULE}` (error): {STATEMENT}", ""])
 
 
+def choose_type(j):
+    """File the rule under Development, as a person does. From "All rules", studio keeps Import off until a type is
+    chosen (studio#1570); an earlier studio opens on a type of its own; one without the choice is left as it is.
+    Returns the type now chosen, or None without the choice."""
+    control = j.page.get_by_test_id("steer-import-type")
+    if not control.count():
+        return None
+    why = None
+    try:
+        control.first.select_option(label=RULE_TYPE, timeout=10000)
+    except Exception as err:  # noqa: BLE001 - named in the check, never raised
+        why = f"{type(err).__name__}: {err}"[:300]
+    chosen = control.first.input_value(timeout=5000)
+    j.check("import_type_chosen", why is None and chosen == RULE_TYPE.lower(), type=chosen, error=why)
+    return chosen
+
+
 def import_rule(j):
+    """Import the rule through the page. False when studio never let it be imported (Import stayed disabled)."""
     p = j.page
     p.goto(j.origin + "/steering/policies", wait_until="domcontentloaded")
     j.check("steering_page_renders", j.wait(lambda: p.get_by_test_id("steer-surface").is_visible(), 90, "the Steering page"))
@@ -38,12 +58,19 @@ def import_rule(j):
     j.wait(lambda: p.get_by_test_id("steer-import").count() > 0 and p.get_by_test_id("steer-import").first.is_visible(), 20, "the Import item")
     p.get_by_test_id("steer-import").first.click()
     j.check("import_dialog_opens", j.wait(lambda: p.get_by_test_id("steer-import-dialog").is_visible(), 20, "the Import dialog"))
+    chosen = choose_type(j)
     path = os.path.join(j.out, "u06-rule.md")
     with open(path, "w") as f:
         f.write(doc())
     p.get_by_test_id("steer-import-file").locator("input[type=file]").set_input_files(path)
+    go = p.get_by_test_id("steer-import-go")
+    if not j.wait(lambda: go.is_enabled(), 20, "the Import button to be enabled"):
+        j.check("import_button_enabled", False, type=chosen, file=os.path.basename(path),
+                why="Import stayed disabled with a file chosen, so no rule was imported")
+        j.shot("U06-import-disabled")
+        return False
     n0 = len(j.rec["writes"])
-    p.get_by_test_id("steer-import-go").click()
+    go.click()
     sent = j.wait(lambda: any(re.match(r"200 POST /api/v1/governance/steering/import", w) for w in j.rec["writes"][n0:]), 30, "the import to send")
     notes = j.wait(lambda: p.get_by_test_id("steer-import-notes").count() > 0 and p.get_by_test_id("steer-import-notes").inner_text().strip(), 30, "the import's result")
     # The receipt says what happened: exactly this one rule imported, nothing skipped or refused.
@@ -56,6 +83,7 @@ def import_rule(j):
     # The list shows a rule by its statement (its title), not its id.
     j.check("rule_listed_in_force", j.wait(lambda: "never their difference" in p.inner_text("body"), 60, "the rule in the list"))
     j.shots("U06-steering")
+    return True
 
 
 def rule_rows(doc):
@@ -161,7 +189,8 @@ def stand_in_branch(j, rid, u04, note, cards):
 def run(j):
     p = j.page
     u04 = j.load("u04_bug_delivered")
-    import_rule(j)
+    if not import_rule(j):
+        return
     u04.qe_off(j)
     rid = u04.launch(j, INTENT, "U06")
     if not rid:
