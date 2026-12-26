@@ -127,14 +127,35 @@ def chat_of(url):
     return m.group(1) if m else None
 
 
+def new_job_controls(p):
+    """The controls that can start a job from the Jobs page: the page's own button, its empty state's "Start a job",
+    or the rail's plus of a Studio published before the sidebar had one New for the chat."""
+    empty = p.get_by_test_id("desk-runs-empty").get_by_role("button", name="Start a job", exact=True)
+    return (p.get_by_test_id("desk-runs-new"), empty, p.get_by_test_id("desk-rail-new-job"))
+
+
+def press_new_job(p):
+    """Press the New job control that stands, True once one press landed. The page swaps its own button for the empty
+    state's as soon as the jobs are read, so a control seen a moment ago may be gone: each press waits briefly and
+    the caller looks again, instead of holding on to a button that left the page."""
+    for b in new_job_controls(p):
+        try:
+            if b.count() == 1 and b.is_visible():
+                b.click(timeout=2000)
+                return True
+        except Exception:  # noqa: BLE001 - as the driver: the page is still settling
+            continue
+    return False
+
+
 def launch(j, intent, label):
     """New job -> /bug -> the person's words -> corpus -> Review plan on -> Start (-> on a thin roster, "Use stand-ins
     for this job" -> Start). Returns the new run's id."""
     p = j.page
     p.goto(j.origin + "/jobs", wait_until="domcontentloaded")
-    j.check("rail_visible", j.wait(lambda: p.get_by_test_id("desk-rail-new-job").is_visible(), 90, "the rail"))
+    j.check("rail_visible", j.wait(lambda: p.get_by_test_id("desk-rail-search").is_visible(), 90, "the rail"))
     before = {r["session"]["id"] for r in j.get("/runs?limit=200").get("runs", [])}
-    p.get_by_test_id("desk-rail-new-job").click()
+    j.check("new_job_pressed", j.wait(lambda: press_new_job(p), 60, "a New job control on the Jobs page"))
     j.wait(lambda: p.locator('[data-testid="composer-menu-item"][data-card="bug"]').count() > 0, 60, "the /bug card")
     p.locator('[data-testid="composer-menu-item"][data-card="bug"]').first.click()
     p.get_by_test_id("session-composer-input").fill(intent)
