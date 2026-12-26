@@ -15,7 +15,7 @@ STOPPED = re.compile(r"\b(stopped|stopping|down|blocked|needs? (a look|you|atten
 def run(j):
     p = j.page
     p.goto(j.origin + "/", wait_until="domcontentloaded")
-    j.check("desk_renders", j.wait(lambda: p.get_by_test_id("desk-rail-new-job").is_visible(), 90, "the Desk rail"))
+    j.check("desk_renders", j.wait(lambda: p.get_by_test_id("desk-rail-chat").is_visible() and p.get_by_test_id("desk-rail-nerve").is_visible(), 90, "the Desk rail"))
     # The Desk's own content, not just the shared rail: on a first run the Desk is the setup guide (Helpers + its
     # steps); afterwards it is Home. Either way a page heading and its body must be visible.
     body = j.wait(lambda: next((t for t in ("agents-setup", "desk-home", "agents-page") if p.get_by_test_id(t).first.is_visible()), None), 60, "the Desk's content")

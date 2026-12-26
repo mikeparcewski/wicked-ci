@@ -127,14 +127,24 @@ def chat_of(url):
     return m.group(1) if m else None
 
 
+def new_job_button(p):
+    """The one visible, enabled New job control on the Jobs page, or None: the page's own button, its empty state's
+    "Start a job", or the rail's plus of a Studio published before the sidebar had one New for the chat."""
+    empty = p.get_by_test_id("desk-runs-empty").get_by_role("button", name="Start a job", exact=True)
+    for b in (p.get_by_test_id("desk-runs-new"), empty, p.get_by_test_id("desk-rail-new-job")):
+        if b.count() == 1 and b.first.is_visible() and b.first.is_enabled():
+            return b.first
+    return None
+
+
 def launch(j, intent, label):
     """New job -> /bug -> the person's words -> corpus -> Review plan on -> Start (-> on a thin roster, "Use stand-ins
     for this job" -> Start). Returns the new run's id."""
     p = j.page
     p.goto(j.origin + "/jobs", wait_until="domcontentloaded")
-    j.check("rail_visible", j.wait(lambda: p.get_by_test_id("desk-rail-new-job").is_visible(), 90, "the rail"))
+    j.check("rail_visible", j.wait(lambda: p.get_by_test_id("desk-rail-search").is_visible() and new_job_button(p) is not None, 90, "the rail and New job"))
     before = {r["session"]["id"] for r in j.get("/runs?limit=200").get("runs", [])}
-    p.get_by_test_id("desk-rail-new-job").click()
+    new_job_button(p).click()
     j.wait(lambda: p.locator('[data-testid="composer-menu-item"][data-card="bug"]').count() > 0, 60, "the /bug card")
     p.locator('[data-testid="composer-menu-item"][data-card="bug"]').first.click()
     p.get_by_test_id("session-composer-input").fill(intent)
