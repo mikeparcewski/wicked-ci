@@ -18,6 +18,43 @@ def pick(card, *choices):
     return e, rules
 
 
+class _Button:
+    def __init__(self, count=1, error=None):
+        self.n, self.error, self.clicks = count, error, 0
+
+    def count(self):
+        return self.n
+
+    def is_visible(self):
+        return True
+
+    def click(self, timeout=None):
+        assert timeout is not None and timeout <= 5000, "a press must not hold on to a button that left the page"
+        if self.error:
+            raise self.error
+        self.clicks += 1
+
+
+class PressNewJob(unittest.TestCase):
+    def press(self, page_button, empty_button, rail_plus):
+        page = MagicMock()
+        empty_state = MagicMock()
+        empty_state.get_by_role.return_value = empty_button
+        page.get_by_test_id.side_effect = {"desk-runs-new": page_button, "desk-runs-empty": empty_state, "desk-rail-new-job": rail_plus}.__getitem__
+        return u04.press_new_job(page), [b.clicks for b in (page_button, empty_button, rail_plus)]
+
+    def test_presses_exactly_one_control(self):
+        self.assertEqual(self.press(_Button(), _Button(), _Button()), (True, [1, 0, 0]))
+        self.assertEqual(self.press(_Button(0), _Button(), _Button(0)), (True, [0, 1, 0]))
+        self.assertEqual(self.press(_Button(0), _Button(0), _Button()), (True, [0, 0, 1]))
+
+    def test_a_button_replaced_while_it_is_pressed_gives_way_to_the_empty_states(self):
+        self.assertEqual(self.press(_Button(error=TimeoutError("detached")), _Button(), _Button(0)), (True, [0, 1, 0]))
+
+    def test_no_control_is_no_press(self):
+        self.assertEqual(self.press(_Button(0), _Button(0), _Button(0)), (False, [0, 0, 0]))
+
+
 class PickChoice(unittest.TestCase):
     def test_qe_skip_requires_its_key_and_specific_wording(self):
         for label in ("Skip QE", "Skip acceptance", "Skip with a reason"):
