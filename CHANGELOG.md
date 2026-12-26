@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### selftest — U06 chooses the type its rule is filed under (wicked-studio#1570)
+
+- From "All rules", studio keeps Import disabled until the person chooses a type, so U06 failed on every pull request.
+  U06 now chooses Development in the dialog when the choice is there. When Import still stays disabled, the journey
+  fails at `import_button_enabled` with the type and file it had, and stops there.
+
 ### selftest — U06 reads a finished run's rules where studio shows them (wicked-crew#1963)
 
 - On the stand-in path U06's run has finished before the page is read, so no gate row is open and the gate row's rules
