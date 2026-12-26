@@ -230,6 +230,80 @@ export function checkStandInRecord(t, label, session, caps, evidence, units = []
         : 'none on the record, and the label check failed');
 }
 
+/** When `events` first hands a unit to a seat (unix ms), or `null`. */
+const firstUnitAt = (events) => (Array.isArray(events) ? events : []).find((e) => e?.type === 'unitDistributed' || e?.type === 'unitDispatched')?.ts ?? null;
+/**
+ * The judge seat's CLI is the claude carrier's. A crew that counts the helpers of one CLI once (wicked-crew#2379)
+ * leaves such a seat off the job and names it in the launch answer's `leftOut`; labelled stand-ins then evaluate.
+ * Returns the seats still allowed on the host floor, and the entry that lets a stand-in take the left-out seat's part.
+ * No `leftOut`, one that does not name the judge seat, or one whose `sharesWith` is not a floor seat: `entry` null and
+ * the list unchanged, the expectation of every earlier crew.
+ */
+export function floorSeats(leftOut) {
+  const entry = (Array.isArray(leftOut) ? leftOut : []).find((s) => s?.seat === JUDGE_SEAT_KEY && s.sharesWith !== JUDGE_SEAT_KEY
+    && HOST_FLOOR_GOVERNED.includes(s.sharesWith) && typeof s.why === 'string' && s.why !== '') ?? null;
+  return { entry, allowed: entry === null ? HOST_FLOOR_GOVERNED : HOST_FLOOR_GOVERNED.filter((k) => k !== entry.seat) };
+}
+/**
+ * What is wrong with the gates a stand-in reviewed on unit `ord`, or `null`. The run's own gate record must say it: each
+ * `gateEvaluated` of the unit that this seat reviewed lists the seat as an evaluator filled by a labelled stand-in of
+ * `base` that answered, and calls the gate's independence what it was: `mixed` on an evaluator step (a stand-in beside
+ * a helper of another CLI, which judged), `mixed` or `stand_in` on a step no other helper judges. Never `independent`,
+ * and never left unsaid.
+ */
+function standInGateProblem(events, ord, cli, base, unitRole) {
+  const frames = (Array.isArray(events) ? events : []).filter((e) => e?.type === 'gateEvaluated' && e.ord === ord)
+    .map((e) => ({ independence: e.assurance?.independence ?? null, role: (Array.isArray(e.assurance?.roles) ? e.assurance.roles : []).find((r) => r?.seat === cli) }))
+    .filter((f) => f.role !== undefined);
+  if (frames.length === 0) return 'no gate of this unit names it as a reviewer';
+  for (const { independence, role } of frames) {
+    const s = role.standIn ?? null;
+    if (role.role !== 'evaluator' || role.filled !== 'stand_in' || role.state !== 'answered' || s?.cli !== cli || s?.base !== base || typeof s?.label !== 'string' || s.label.trim() === '') {
+      return `its gate does not label it as an evaluator stand-in of ${base} that answered (${JSON.stringify({ role: role.role ?? null, filled: role.filled ?? null, state: role.state ?? null, label: s?.label ?? null }).slice(0, 200)})`;
+    }
+    if (independence !== 'mixed' && !(unitRole !== 'evaluator' && independence === 'stand_in')) return `its gate says independence ${JSON.stringify(independence)}, not "mixed"`;
+  }
+  return null;
+}
+/**
+ * Every governed seating of the MIXED run that is neither a host-floor seat nor a stand-in this job's own record
+ * carries. `seated` is `[{ ord, cli, via }]` (`via`: the routing method, or `reassigned`). A stand-in counts only when the
+ * launch left the judge seat out ({@link floorSeats}), the launch sent the consent, the record holds it (scope job, via
+ * launch, by and at) from before the first unit was handed out, and one binding has exactly this key and this unit's
+ * ord, on the base the left-out seat shares its CLI with, in the evaluator role, and the unit's own gate says so with
+ * its label ({@link standInGateProblem}). The unit that writes the change is never on one. Never matched by the look of a name.
+ */
+export function floorSeatProblems({ label, seated, leftOut, request, session, events, units }) {
+  const { entry, allowed } = floorSeats(leftOut);
+  const a = session?.assurance ?? null;
+  const c = a?.standIn ?? null;
+  const started = firstUnitAt(events);
+  const consented = label === 'mixed' && request?.standIns === true && a?.standInAware === true && c?.scope === 'job' && c?.via === 'launch'
+    && typeof c?.by === 'string' && c.by !== '' && Number.isFinite(c?.at) && Number.isFinite(started) && c.at <= started;
+  const bindings = Array.isArray(a?.standIns) ? a.standIns : [];
+  const out = [];
+  for (const { ord, cli, via } of seated) {
+    if (allowed.includes(cli)) continue;
+    const at = `unit ${ord} on ${cli}`;
+    if (entry === null) { out.push(`${at}: not a host-floor seat, and the launch answer names no left-out judge seat`); continue; }
+    if (cli === entry.seat) { out.push(`${at}: the launch left this seat off the job`); continue; }
+    const mine = bindings.filter((b) => b?.key === cli && b?.ord === ord);
+    const b = mine[0];
+    const unit = (Array.isArray(units) ? units : []).find((u) => u?.ord === ord);
+    if (mine.length !== 1) out.push(`${at}: ${mine.length} bindings for this unit on the record`);
+    else if (b.base !== entry.sharesWith || !Number.isInteger(b.slot) || b.slot < 1 || cli !== `${b.base}~${b.slot}`) out.push(`${at}: its binding is not a stand-in of ${entry.sharesWith} (${JSON.stringify({ base: b.base ?? null, slot: b.slot ?? null })})`);
+    else if (b.role !== 'evaluator' || !STAND_IN_STATES.has(b.state)) out.push(`${at}: bound as ${b.role ?? 'no role'} / ${b.state ?? 'no state'}, not as an evaluator`);
+    else if (via !== 'stand_in' && via !== 'reassigned') out.push(`${at}: routed as ${via}, not as a stand-in`);
+    else if (!unit || unit.role === 'creator') out.push(`${at}: ${unit ? 'the unit that writes the change' : 'no such unit on the run'}`);
+    else if (!consented) out.push(`${at}: no recorded consent from before the first unit (${JSON.stringify({ arm: label, sent: request?.standIns ?? null, aware: a?.standInAware ?? null, standIn: c, firstUnitAt: started })})`);
+    else {
+      const wrong = standInGateProblem(events, ord, cli, entry.sharesWith, unit.role);
+      if (wrong !== null) out.push(`${at}: ${wrong}`);
+    }
+  }
+  return out;
+}
+
 /**
  * Launch + follow one run, answering gates by kind the way an operator would.
  * `opts.retryArmedVerdict` (default true, S04's S-L1 arm): approve ONE evaluator-verdict gate as the
@@ -244,7 +318,7 @@ export async function launchAndFollow(ctx, api, t, label, body, opts = {}) {
   t.check(`POST /runs 201 (${label})`, launch.status === 201, `status ${launch.status} ${launch.text?.slice(0, 300)}`);
   const runId = launch.json?.runId;
   if (!runId) return null;
-  const out = { runId, deliverGateSeen: false, intakeGateSeen: false, escalation: null, floorEscalation: null, verdictGate: null, judgeUnavailableGate: null, deadSeatEscalations: [], guessedKinds: [] };
+  const out = { runId, request: body, leftOut: launch.json?.leftOut ?? null, deliverGateSeen: false, intakeGateSeen: false, escalation: null, floorEscalation: null, verdictGate: null, judgeUnavailableGate: null, deadSeatEscalations: [], guessedKinds: [] };
   let decisions = 0;
   // The wait budget is whatever is left of the step's ceiling (raised with --step-timeout on a loaded
   // host), never a second, smaller clock of its own.
@@ -539,8 +613,11 @@ export async function run(ctx, t) {
     // …so no governed unit is ever seated (routed or re-seated) on a seat the host floor refuses, and
     // copilot never takes a worker turn. It may still be asked to JUDGE (ungoverned), where its quota
     // refusal benches it for every call — recorded, not required.
-    const governedSeats = [...routedTo, ...reassigned.map((r) => r.newCli)];
-    t.check(`every governed unit was seated on a host-floor seat (${HOST_FLOOR_GOVERNED.join(', ')}); none routed or re-seated onto copilot / opencode`, governedSeats.length > 0 && governedSeats.every((c) => HOST_FLOOR_GOVERNED.includes(c)), `routed: ${routedTo.join(',')}; re-seated to: ${reassigned.map((r) => r.newCli).join(',') || 'none'}`, { evidence: evSeats });
+    const seated = [...dist.filter((d) => d.routingMethod !== 'tool').map((d) => ({ ord: d.ord, cli: d.cli, via: d.routingMethod })), ...reassigned.map((r) => ({ ord: r.ord, cli: r.newCli, via: 'reassigned' }))];
+    const { entry: leftOutJudge, allowed } = floorSeats(mixed.leftOut);
+    if (leftOutJudge) t.info('judge seat left out', `${leftOutJudge.seat} shares its CLI with ${leftOutJudge.sharesWith} (wicked-crew#2379): it takes no unit, and a stand-in of ${leftOutJudge.sharesWith} counts only with its own binding on the record and the consent given at the launch`);
+    const offFloor = floorSeatProblems({ label: 'mixed', seated, leftOut: mixed.leftOut, request: mixed.request, session: mixed.view?.session, events: mixed.events, units: mixed.units });
+    t.check(`every governed unit was seated on a host-floor seat (${allowed.join(', ')})${leftOutJudge ? `, or on a stand-in of ${leftOutJudge.sharesWith} that this job's record binds to that unit` : ''}; none routed or re-seated onto copilot / opencode`, seated.length > 0 && offFloor.length === 0, `routed: ${routedTo.join(',')}; re-seated to: ${reassigned.map((r) => r.newCli).join(',') || 'none'}${offFloor.length ? `; ${offFloor.join('; ').slice(0, 600)}` : ''}`, { evidence: evSeats });
     const ofRun = (c) => typeof c.cwd !== 'string' || !c.cwd.includes('/wicked-worktrees/') || c.cwd.includes(`/wicked-worktrees/${mixed.runId}`);
     const workerTurnsOn = (seat) => calls.filter((c) => c.shim === seat && (c.kind === 'worker' || c.kind === 'verdict') && ofRun(c)).length;
     t.check('copilot and opencode were never spawned for governed work (0 worker turns); codex was benched by the launcher and never spawned', workerTurnsOn('copilot') === 0 && workerTurnsOn('opencode') === 0 && !calls.some((c) => c.shim === 'codex' && c.kind !== 'noprompt'), `worker turns: copilot ${workerTurnsOn('copilot')}, opencode ${workerTurnsOn('opencode')}; shims called: ${[...new Set(calls.filter((c) => c.kind !== 'noprompt').map((c) => `${c.shim}/${c.kind}`))].join(',')}`, { evidence: evSeats });

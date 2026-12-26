@@ -90,17 +90,35 @@ def stand_in_reply(p):
     return None, f"replies {[(key, text[:60]) for _, key, text in replies]}"
 
 
-def press_start(p):
-    if p.get_by_role("button", name=re.compile(r"^Start")).count():
-        p.get_by_role("button", name=re.compile(r"^Start")).first.click()
-    else:
-        p.get_by_text(re.compile(r"^Start v\d")).first.click()
-
-
 def card_start(p):
     """The newest job card's own Start reply, when it is shown and enabled; else None."""
     b = p.get_by_test_id("job-passage").last.locator('[data-testid="job-passage-reply"][data-reply="start"]')
     return b.first if b.count() == 1 and b.first.is_visible() and b.first.is_enabled() else None
+
+
+def settled_start(p, last):
+    """The newest job card's own Start reply once the card has settled, else None. Its words are the card's to choose
+    ("Start v2", or "Review plan (proposal v2)" where the chat prepares the plan first), so the reply's key is read, never
+    its text. Settled: a proposal with no question open, whose version is the one the previous poll saw (`last`, a
+    one-entry list this keeps); a Start of a version that is being replaced is never pressed."""
+    card = p.get_by_test_id("job-passage").last
+    start = card_start(p) if card.count() else None
+    ready = start is not None and card.get_attribute("data-phase") == "proposed" and card.get_by_test_id("job-passage-question").count() == 0
+    version = card.get_attribute("data-version") if ready else None
+    same = version is not None and last[0] == version
+    last[0] = version
+    return start if same else None
+
+
+def show_job(p, rid):
+    """In the chat a job is a card a person can fold: open this run's card when it is folded. Nothing to do on a run
+    page of its own, or on a studio published before the chat drew its jobs."""
+    card = p.locator(f'details[data-studio-part="JobDetails"][data-run-id="{rid}"]')
+    for _ in range(3):  # the page may open the linked card itself, and a press would then fold it: look again
+        if card.count() != 1 or card.first.get_attribute("open") is not None:
+            return
+        card.first.locator(":scope > summary").click(timeout=5000)
+        p.wait_for_timeout(500)
 
 
 def chat_of(url):
@@ -143,7 +161,14 @@ def launch(j, intent, label):
         tg.click()
         p.wait_for_timeout(800)
     j.shots(f"{label}-proposal")
-    press_start(p)
+    # This press only launches (with Review plan on, crew then prepares the plan). Approving the plan is its own answer
+    # on the plan's card, in `steer`.
+    last = [None]
+    start = j.wait(lambda: settled_start(p, last), 60, "the proposal's own Start")
+    if not start:
+        j.check("run_launched_from_the_ui", False, stage="waiting for the proposal's Start", version=last[0])
+        return None
+    start.click()
     words = intent[:40].lower()
 
     def new_run():
@@ -397,6 +422,7 @@ def steer(j, rid, until=None, answer_then_return=None, stop_when=None):
             continue
         p.goto(f"{j.origin}/s/run%3A{rid}", wait_until="domcontentloaded")
         p.wait_for_timeout(2500)
+        show_job(p, rid)
         got = j.wait(lambda: sum(p.get_by_test_id(t).count() for t in ("session-proposal-option", "session-gate-choice", "job-passage-reply")) > 0, 60, "a decision card")
         if not got:
             continue
@@ -494,6 +520,8 @@ def steer(j, rid, until=None, answer_then_return=None, stop_when=None):
     # The corpus origin is a bare repository on this machine, so the delivery is the pushed branch ("There is no pull
     # request: the branch is the delivery", the card says). The run page must show it delivered, not "Nothing
     # delivered yet".
+    p.wait_for_timeout(2500)
+    show_job(p, rid)
     shown = j.wait(lambda: re.search(r"Finished\s*·\s*delivered", p.inner_text("body")) is not None and "Nothing delivered yet" not in p.inner_text("body"), 60, "the delivery on the run page")
     j.check("delivery_shown_on_the_run_page", bool(shown), delivery=s.get("delivery"))
     # The QE skip is disclosed where the person reads the result, and nothing there says QE passed.

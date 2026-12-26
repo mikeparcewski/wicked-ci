@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### selftest — U03 and U04 use studio's one chat (wicked-studio#1669)
+
+- Studio's rail now opens the conversation workspace, not the chat panel, so U03 waited for a message box that is gone. It
+  now asks there. The question and the finished answer are read from the same turn, the name shown on the answer
+  (wicked-studio#1671) must be the helper the composer named, and the message must go to that helper alone. A studio published before (0.24.4 and earlier)
+  still opens the panel, and U03 reads it as before. When neither message box comes, U03 stops at `composer_opens`.
+- The chat's job card calls its Start "Review plan (proposal v2)", so U04, and U05, U06 and U07 that launch the same way,
+  found no "Start". They now press the card's own Start reply, whatever it is called, once the proposal's version has
+  settled. Approving the plan is still its own answer on the plan's card. A run's folded job card in the chat is opened
+  before it is read.
+
+### selftest — S04 accepts a recorded stand-in when crew leaves the judge seat off (wicked-crew#2379)
+
+- `smoke-judge` runs claude's CLI, and a crew that counts the helpers of one CLI once leaves it off the job. Stand-ins then
+  evaluate, on seats like `claude~2`, and S04 refused them. They now count, but only when the launch answer's `leftOut`
+  names `smoke-judge` as sharing claude's CLI, only in the mixed run, and only with the job's own record behind them: the
+  launch consent from before the first unit, and one binding for exactly that unit, on claude, as its evaluator, whose
+  gates label it and read `independence: mixed` (`stand_in` on a step no other helper judges). The unit that writes the change is never on one, and the left-out seat may not appear. No name pattern is used. A crew without
+  `leftOut` keeps the old expectation.
+
 ### selftest — U06 chooses the type its rule is filed under (wicked-studio#1570)
 
 - From "All rules", studio keeps Import disabled until the person chooses a type, so U06 failed on every pull request.
