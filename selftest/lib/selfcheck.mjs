@@ -660,6 +660,48 @@ if (process.platform !== 'win32') {
       rmSync(discloseRoot, { recursive: true, force: true });
     }
   }
+  // S04's host-floor seats when crew leaves the judge seat off the job (wicked-crew#2379: helpers of one CLI count once).
+  // The shapes are a real run's: its launch answer, its record's bindings and its routing.
+  {
+    const { floorSeats, floorSeatProblems } = await import(pathToFileURL(join(here, 'steps', 'S04-bug-run.mjs')).href);
+    const leftOut = [{ seat: 'smoke-judge', sharesWith: 'claude', why: 'Judge seat runs the same CLI as Claude Code, so Crew does not count it as an independent reviewer and it is not on this job.' }];
+    const bind = (slot, ord) => ({ key: `claude~${slot}`, base: 'claude', slot, ord, role: 'evaluator', state: 'seated' });
+    const gate = (ord, slot, independence, role = {}) => ({ type: 'gateEvaluated', ord, assurance: { ...(independence === null ? {} : { independence }), roles: [
+      { role: 'evaluator', seat: `claude~${slot}`, filled: 'stand_in', state: 'answered', ord, standIn: { cli: `claude~${slot}`, base: 'claude', label: "Claude Code stood in for the review, using Claude Code's default model" }, ...role },
+      { role: 'judge', seat: 'opencode', filled: 'real', state: 'answered', ord, standIn: null }] } });
+    const withGate = (...g) => ({ events: [{ type: 'unitDistributed', ts: 1005 }, gate(3, 1, 'stand_in'), ...g] });
+    const run = {
+      label: 'mixed', leftOut, request: { standIns: true },
+      seated: [{ ord: 1, cli: 'claude', via: 'teamed' }, { ord: 3, cli: 'claude~1', via: 'stand_in' }, { ord: 7, cli: 'claude~2', via: 'stand_in' }],
+      session: { assurance: { standInAware: true, standIn: { scope: 'job', via: 'launch', by: 'local (human)', at: 1000 }, standIns: [bind(1, 3), bind(2, 7)] } },
+      events: [{ type: 'sessionStarted', ts: 1001 }, { type: 'unitDistributed', ts: 1005 }, gate(3, 1, 'stand_in'), gate(7, 2, 'mixed'), gate(7, 2, 'mixed')],
+      units: [{ ord: 1, role: 'neutral' }, { ord: 3, role: 'neutral' }, { ord: 6, role: 'creator' }, { ord: 7, role: 'evaluator' }],
+    };
+    const problems = (over) => floorSeatProblems({ ...run, ...over });
+    const a = run.session.assurance;
+    const withRecord = (over) => ({ session: { assurance: { ...a, ...over } } });
+    if (problems({}).length !== 0) throw new Error(`host floor: a bound stand-in for the left-out judge seat is refused: ${problems({}).join('; ')}`);
+    // An earlier crew: no leftOut, and the judge seat takes its units, as before.
+    const before = { leftOut: null, session: null, request: {}, seated: [{ ord: 1, cli: 'claude', via: 'teamed' }, { ord: 7, cli: 'smoke-judge', via: 'teamed' }] };
+    if (problems(before).length !== 0) throw new Error(`host floor: an earlier crew's judge seat is refused: ${problems(before).join('; ')}`);
+    if (floorSeats(null).allowed.join() !== 'claude,smoke-judge' || floorSeats(leftOut).allowed.join() !== 'claude') throw new Error('host floor: the allowed seats');
+    const other = (over) => [{ ...leftOut[0], ...over }];
+    for (const [what, over] of [
+      ['no leftOut', { leftOut: null }], ['an empty leftOut', { leftOut: [] }], ['a leftOut that names another seat', { leftOut: other({ seat: 'chat-smoke' }) }],
+      ['a leftOut sharing with a seat off the floor', { leftOut: other({ sharesWith: 'opencode' }) }], ['a leftOut without its reason', { leftOut: other({ why: '' }) }],
+      ['another arm', { label: 'live' }], ['no consent sent', { request: {} }], ['no consent recorded', withRecord({ standIn: null })], ['a record that is not aware', withRecord({ standInAware: false })],
+      ['a wider consent', withRecord({ standIn: { ...a.standIn, scope: 'always' } })], ['consent after the first unit', withRecord({ standIn: { ...a.standIn, at: 1006 } })], ['no first unit to compare with', { events: [] }],
+      ['no binding', withRecord({ standIns: [bind(1, 3)] })], ['a binding of another unit', withRecord({ standIns: [bind(1, 3), bind(2, 8)] })], ['two bindings of one unit', withRecord({ standIns: [bind(1, 3), bind(2, 7), bind(2, 7)] })],
+      ['another base', withRecord({ standIns: [bind(1, 3), { ...bind(2, 7), base: 'codex' }] })], ['another role', withRecord({ standIns: [bind(1, 3), { ...bind(2, 7), role: 'judge' }] })], ['no state', withRecord({ standIns: [bind(1, 3), { ...bind(2, 7), state: undefined }] })],
+      ['a stand-in routed as a helper', { seated: [{ ord: 7, cli: 'claude~2', via: 'teamed' }] }], ['the left-out seat itself', { seated: [{ ord: 7, cli: 'smoke-judge', via: 'teamed' }] }],
+      ['a refused seat', { seated: [{ ord: 7, cli: 'opencode', via: 'reassigned' }] }],
+      ['a gate that reads independent', withGate(gate(7, 2, 'independent'))], ['a gate that says nothing', withGate(gate(7, 2, null))], ['an evaluator gate no other helper judged', withGate(gate(7, 2, 'stand_in'))],
+      ['one of two gates not mixed', withGate(gate(7, 2, 'mixed'), gate(7, 2, 'independent'))], ['no gate of the unit', withGate()], ['a gate of another seat', withGate(gate(7, 3, 'mixed'))],
+      ['a gate without the label', withGate(gate(7, 2, 'mixed', { standIn: { cli: 'claude~2', base: 'claude', label: ' ' } }))], ['a gate that calls it a helper', withGate(gate(7, 2, 'mixed', { filled: 'real', standIn: null }))],
+      ['a stand-in that did not answer', withGate(gate(7, 2, 'mixed', { state: 'failed' }))],
+      ['a stand-in that writes the change', { seated: [{ ord: 6, cli: 'claude~2', via: 'stand_in' }], ...withRecord({ standIns: [bind(2, 6)] }) }],
+    ]) if (problems(over).length === 0) throw new Error(`host floor accepted ${what}`);
+  }
   if (record(null).length !== 2 || (() => { const got = []; checkStandInRecord({ check: () => got.push(1) }, 'x', null, {}, null); return got.length; })() !== 0) throw new Error('stand-in record: runs only on a stand-in crew');
 }
 // The core-ts pin inside an installed crew re-resolves crew's devDependencies (npm builds the whole tree even with

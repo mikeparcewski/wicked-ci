@@ -197,6 +197,59 @@ class SteerNote(unittest.TestCase):
 
 
 
+class SettledStart(unittest.TestCase):
+    """The proposal's own Start, whatever the card calls it: studio's chat reads "Review plan (proposal v2)" there."""
+
+    def page(self, version="2", phase="proposed", question=0, start=True, enabled=True):
+        button = MagicMock()
+        button.count.return_value = 1 if start else 0
+        button.first.is_visible.return_value = True
+        button.first.is_enabled.return_value = enabled
+        card = MagicMock()
+        card.count.return_value = 1
+        card.get_attribute.side_effect = {"data-version": version, "data-phase": phase}.get
+        card.get_by_test_id.return_value.count.return_value = question
+        card.locator.side_effect = lambda sel: button if sel == '[data-testid="job-passage-reply"][data-reply="start"]' else MagicMock()
+        p = MagicMock()
+        p.get_by_test_id.return_value.last = card
+        return p, button.first
+
+    def test_it_is_taken_once_the_same_version_is_seen_twice(self):
+        last = [None]
+        self.assertIsNone(u04.settled_start(self.page("1")[0], last))
+        self.assertIsNone(u04.settled_start(self.page("2")[0], last))  # the repository's answer made a new version
+        p, start = self.page("2")
+        self.assertIs(u04.settled_start(p, last), start)
+
+    def test_a_card_that_is_not_ready_starts_the_count_again(self):
+        for busy in ({"phase": "revising"}, {"phase": "asking", "question": 1}, {"question": 1}, {"enabled": False}, {"start": False}):
+            with self.subTest(busy=busy):
+                last = ["2"]
+                self.assertIsNone(u04.settled_start(self.page(**busy)[0], last))
+                self.assertEqual(last, [None])
+
+    def test_no_start_is_found_by_its_words(self):
+        with open(u04.__file__, encoding="utf-8") as f:
+            self.assertNotIn('"^Start', f.read())
+
+
+class ShowJob(unittest.TestCase):
+    def test_only_a_folded_card_of_this_run_is_opened(self):
+        for count, opened, presses in ((1, None, 1), (1, "", 0), (0, None, 0)):
+            with self.subTest(count=count, opened=opened):
+                state = {"open": opened}
+                card = MagicMock()
+                card.count.return_value = count
+                card.first.get_attribute.side_effect = lambda name: state[name]
+                summary = card.first.locator.return_value
+                summary.click.side_effect = lambda **kw: state.__setitem__("open", "")
+                p = MagicMock()
+                p.locator.return_value = card
+                u04.show_job(p, "run-1")
+                self.assertEqual(summary.click.call_count, presses)
+                self.assertIn('[data-run-id="run-1"]', p.locator.call_args.args[0])
+
+
 class StandInRecord(unittest.TestCase):
     """wicked-crew#1884: after the person chose stand-ins for the job, the record names the consent and labels each."""
 
